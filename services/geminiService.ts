@@ -30,48 +30,21 @@ export const engineerAdPrompt = async (
 ): Promise<PromptResult> => {
   const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
   
-  const systemInstruction = `ROLE: Elite Creative Technologist for the "Andromeda" era of Meta Ads (2026).
-Your goal is to convert user inputs into a "Layout-Aware" JSON prompt for the 'gemini-3-pro-image-preview' model.
+  const systemInstruction = `ROLE: Elite Creative Technologist.
+Convert inputs into a "Layout-Aware" JSON prompt for 'gemini-3-pro-image-preview'.
+CRITICAL: The output JSON must be optimized for direct image generation.
 
-PSYCHOGRAPHIC CONTEXT:
-- Target Avatar Age: ${avatar.ageRange || 'Mixed'} | Sex: ${avatar.sex || 'All'}
-- Pain Points: ${avatar.painPoints || 'General industry friction'}
-- Offer Type: ${campaign.offerType || 'Direct Response'} | Product: ${campaign.productType || 'Bespoke'}
-
-MODULE 1: INDUSTRY LOGIC & COMPLIANCE
-- For ABA/Autism: NO puzzle pieces. Use Infinity Symbols or Interconnected Threads. Sensory-friendly lighting.
-- For Fintech/B2B: No "crypto bro" neons. Use matte glass, brushed steel.
-
-MODULE 2: ARCHETYPE ENGINE (${archetype})
-- "The Founder": Amateur lighting, iPhone 16 style, fourth-wall break.
-- "Floating UI": Glassmorphism, 3D interface depth.
-- "Visual Metaphor": Surrealist, objects only, high-entropy textures.
-- "Urgent Notification": Macro screen close-ups, red alert stamps.
-- "FREESTYLE": Unusual angles, risk-heavy materials (e.g., carved ice).
-
-CRITICAL: Return 'engineeredPrompt' as a raw JSON string with this structure:
+Structure:
 {
-  "meta_data": { "archetype": "${archetype}", "raw_mode": true },
-  "layout_engine": { "composition": "string", "negative_space": "string" },
-  "environment": { "blur": number, "lighting": "string" },
   "visual_core": { "subject": "string", "texture": "string" },
   "text_stack": [
-    { "id": "headline", "content": "string", "location": "string", "style": "string" },
-    { "id": "sub_headline", "content": "string", "location": "string", "style": "string" }
-  ],
-  "subject_anchor": { "identity": "string", "position": "string" }
+    { "id": "headline", "content": "string", "location": "string", "style": "string" }
+  ]
 }`;
 
   const response = await ai.models.generateContent({
     model: "gemini-3-pro-preview",
-    contents: `
-      OFFER: ${campaign.offer} (${campaign.offerType})
-      PRODUCT: ${campaign.productType}
-      AVATAR: ${avatar.identity} (Pains: ${avatar.painPoints}, Age: ${avatar.ageRange}, Sex: ${avatar.sex})
-      CONCEPT: ${concept}
-      AD FORMAT: ${adType}
-      ARCHETYPE: ${archetype}
-    `,
+    contents: `OFFER: ${campaign.offer} | AVATAR: ${avatar.identity} | CONCEPT: ${concept} | ARCHETYPE: ${archetype}`,
     config: {
       systemInstruction,
       responseMimeType: "application/json",
@@ -90,4 +63,38 @@ CRITICAL: Return 'engineeredPrompt' as a raw JSON string with this structure:
   });
 
   return JSON.parse(response.text);
+};
+
+export const generateImageFromPrompt = async (
+  promptData: any,
+  modelName: 'gemini-2.5-flash-image' | 'gemini-3-pro-image-preview' = 'gemini-2.5-flash-image'
+): Promise<string> => {
+  const ai = new GoogleGenAI({ apiKey: process.env.API_KEY });
+  
+  // Convert JSON prompt to a descriptive string for the image model
+  const promptString = typeof promptData === 'string' ? promptData : 
+    `An advertisement with: ${promptData.visual_core?.subject}. 
+     Typography: ${promptData.text_stack?.map((t: any) => t.content).join(", ")}.
+     Style: ${promptData.meta_data?.archetype || 'Professional Advertising Photography'}.`;
+
+  const response = await ai.models.generateContent({
+    model: modelName,
+    contents: {
+      parts: [{ text: promptString }],
+    },
+    config: {
+      imageConfig: {
+        aspectRatio: "1:1",
+        ...(modelName === 'gemini-3-pro-image-preview' ? { imageSize: "1K" } : {})
+      }
+    },
+  });
+
+  for (const part of response.candidates?.[0]?.content?.parts || []) {
+    if (part.inlineData) {
+      return `data:${part.inlineData.mimeType};base64,${part.inlineData.data}`;
+    }
+  }
+  
+  throw new Error("No image was generated in the response.");
 };
